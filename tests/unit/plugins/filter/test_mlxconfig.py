@@ -89,7 +89,7 @@ def test_plan_up_to_date():
         "SRIOV_EN": 1, "VF_LOG_BAR_SIZE": 1, "LINK_TYPE_P1": "ETH",
         "ROCE_CC_PRIO_MASK_P1": "0xff", "MODULE_SPLIT_M0[0]": 1,
     })
-    assert plan == {"set": {}, "set_args": [], "pending": [],
+    assert plan == {"set": {}, "set_args": [], "pending": [], "reboot": [],
                     "pending_detectable": True, "reboot_required": False}
 
 
@@ -98,6 +98,36 @@ def test_plan_set():
     assert plan["set"] == {"VF_LOG_BAR_SIZE": "3"}
     assert plan["set_args"] == ["VF_LOG_BAR_SIZE=3"]
     assert plan["pending"] == []
+    assert plan["reboot_required"] is True
+
+
+def test_plan_revert_staged_change():
+    # PF_LOG_BAR_SIZE is staged as 7 but not yet active (Current is 5).
+    # Reverting it to 5 must set it, but no reboot is needed.
+    plan = mlxconfig_plan(QUERY_OUTPUT, {"PF_LOG_BAR_SIZE": 5})
+    assert plan["set_args"] == ["PF_LOG_BAR_SIZE=5"]
+    assert plan["pending"] == []
+    assert plan["reboot"] == []
+    assert plan["reboot_required"] is False
+
+
+def test_plan_revert_staged_change_named_value():
+    # ADVANCED_PCI_SETTINGS is staged as True(1), Current is False(0).
+    plan = mlxconfig_plan(QUERY_OUTPUT, {"ADVANCED_PCI_SETTINGS": "False"})
+    assert plan["set_args"] == ["ADVANCED_PCI_SETTINGS=False"]
+    assert plan["reboot_required"] is False
+
+
+def test_plan_reboot_list():
+    plan = mlxconfig_plan(QUERY_OUTPUT, {
+        "VF_LOG_BAR_SIZE": 3,       # set, Current differs: reboot
+        "PF_LOG_BAR_SIZE": 5,       # set, reverting staged change: no reboot
+        "NUM_OF_VFS": 16,           # pending: reboot
+        "SRIOV_EN": 1,              # up to date
+    })
+    assert plan["set"] == {"VF_LOG_BAR_SIZE": "3", "PF_LOG_BAR_SIZE": "5"}
+    assert plan["pending"] == ["NUM_OF_VFS"]
+    assert plan["reboot"] == ["VF_LOG_BAR_SIZE", "NUM_OF_VFS"]
     assert plan["reboot_required"] is True
 
 
@@ -185,6 +215,10 @@ Configurations:                                      Next Boot
     # No Current column, so nothing can be pending.
     plan = mlxconfig_plan(output, {"NUM_OF_VFS": 16, "SRIOV_EN": 1})
     assert plan["reboot_required"] is False
+    # Without a Current column, assume anything set needs a reboot.
+    plan = mlxconfig_plan(output, {"NUM_OF_VFS": 8})
+    assert plan["set_args"] == ["NUM_OF_VFS=8"]
+    assert plan["reboot"] == ["NUM_OF_VFS"]
 
 
 def test_parse_ignores_unindented_notes():
@@ -250,7 +284,16 @@ def test_real_plan_up_to_date():
         "ROCE_CC_PRIO_MASK_P1": "0xff",
         "PCI_ATOMIC_MODE": "PCI_ATOMIC_DISABLED_EXT_ATOMIC_ENABLED",
     })
-    assert plan == {"set": {}, "set_args": [], "pending": [], "reboot_required": False}
+    assert plan == {"set": {}, "set_args": [], "pending": [], "reboot": [],
+                    "pending_detectable": True, "reboot_required": False}
+
+
+def test_real_plan_next_boot_only():
+    plan = mlxconfig_plan(fixture("cx6lx_q_all.txt"), {
+        "SRIOV_EN": 1, "NUM_OF_VFS": 8, "VF_LOG_BAR_SIZE": 3})
+    assert plan["set_args"] == ["VF_LOG_BAR_SIZE=3"]
+    assert plan["pending_detectable"] is False
+    assert plan["reboot"] == ["VF_LOG_BAR_SIZE"]
 
 
 def test_real_plan_set():
@@ -259,6 +302,7 @@ def test_real_plan_set():
     })
     assert plan["set_args"] == ["NUM_OF_VFS=16", "VF_LOG_BAR_SIZE=3"]
     assert plan["pending"] == []
+    assert plan["reboot"] == ["NUM_OF_VFS", "VF_LOG_BAR_SIZE"]
     assert plan["reboot_required"] is True
 
 

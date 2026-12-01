@@ -145,7 +145,12 @@ def mlxconfig_plan(output, desired):
              empty if there is no Current column.
     pending_detectable: true if the output has a Current column, so that
                         changes waiting for a reboot can be detected.
-    reboot_required: true if set or pending is non-empty.
+    reboot: parameters that need a reboot for the desired value to take
+            effect: those in pending, and those in set unless their Current
+            value already matches the desired value (e.g. when reverting a
+            change that was staged but never activated). If there is no
+            Current column, everything in set is assumed to need a reboot.
+    reboot_required: true if reboot is non-empty.
     """
     desired = mlxconfig_params(desired)
     params = mlxconfig_parse_query(output)
@@ -158,22 +163,28 @@ def mlxconfig_plan(output, desired):
         )
     to_set = {}
     pending = []
+    reboot = []
     for key, value in desired.items():
         values = params[key]
         if values["next_boot"].startswith("Array["):
             raise AnsibleFilterError(
                 "mlxconfig parameter %s is an array: set each element "
                 "individually, e.g. %s[0]" % (key, key))
+        has_current = "current" in values
         if not mlxconfig_value_matches(values["next_boot"], value):
             to_set[key] = _desired_to_string(value)
-        elif "current" in values and values["current"] != values["next_boot"]:
+            if not has_current or not mlxconfig_value_matches(values["current"], value):
+                reboot.append(key)
+        elif has_current and values["current"] != values["next_boot"]:
             pending.append(key)
+            reboot.append(key)
     return {
         "set": to_set,
         "set_args": ["%s=%s" % (k, v) for k, v in to_set.items()],
         "pending": pending,
         "pending_detectable": all("current" in params[key] for key in desired),
-        "reboot_required": bool(to_set or pending),
+        "reboot": reboot,
+        "reboot_required": bool(reboot),
     }
 
 

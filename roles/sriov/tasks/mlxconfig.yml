@@ -88,8 +88,31 @@
   register: mlxconfig_plain_result
   become: true
   changed_when: false
+  failed_when: false
   check_mode: false
   when: mlxconfig_result.rc != 0
+
+# Fail if both queries failed. mlxconfig reports errors such as unknown
+# parameters with lines starting with '-E-' at the end of its output, so pick
+# those out of the plain query's output to explain the failure.
+- name: Fail if mlxconfig query failed
+  ansible.builtin.fail:
+    msg: >-
+      Failed to query mlxconfig parameters on {{ pci_addr }}
+      (rc={{ mlxconfig_plain_result.rc }}): {{ sriov_mlxconfig_error }}{{ sriov_mlxconfig_hint }}
+  vars:
+    sriov_mlxconfig_errors: >-
+      {{ (mlxconfig_plain_result.stdout_lines | default([]) + mlxconfig_plain_result.stderr_lines | default([]))
+         | select('match', '^\s*-E-') | map('trim') | list }}
+    # If mlxconfig could not be run at all, the reason is only in msg.
+    sriov_mlxconfig_error: >-
+      {{ sriov_mlxconfig_errors | join(' ') if sriov_mlxconfig_errors | length > 0
+      else (mlxconfig_plain_result.stderr | default('') or mlxconfig_plain_result.stdout | default('')
+      or mlxconfig_plain_result.msg | default('unknown error')) }}
+    sriov_mlxconfig_hint: >-
+      {{ '. Check that the parameter names are supported by this device; they are case sensitive.'
+      if 'Unknown Parameter' in sriov_mlxconfig_error else '' }}
+  when: mlxconfig_result.rc != 0 and mlxconfig_plain_result.rc != 0
 
 - name: Determine required mlxconfig changes
   ansible.builtin.set_fact:
@@ -148,8 +171,7 @@
       {{ sriov_mlxconfig_plan.reboot_required
          or sriov_mlxconfig_reboot_marker_result.stat.exists }}
     sriov_mlxconfig_reboot_params: >-
-      {{ (sriov_mlxconfig_plan.set.keys() | list + sriov_mlxconfig_plan.pending)
-         or ['changes staged by a previous run'] }}
+      {{ sriov_mlxconfig_plan.reboot or ['changes staged by a previous run'] }}
 
 - name: Record that mlxconfig changes require a reboot
   ansible.builtin.set_fact:
