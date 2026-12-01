@@ -50,40 +50,62 @@
     - skip_when_testing
   when: mft_install_result.changed
 
-- name: Check current settings
-  ansible.builtin.command: mlxconfig -d {{ pci_addr }} q
+- name: Fail if built-in mlxconfig parameters are set in sriov_mlxconfig
+  ansible.builtin.assert:
+    that:
+      - "'SRIOV_EN' not in sriov_mlxconfig_params"
+      - "'NUM_OF_VFS' not in sriov_mlxconfig_params"
+    fail_msg: >
+      SRIOV_EN and NUM_OF_VFS are managed by the sriov role and must not be set
+      in sriov_mlxconfig or a device's mlxconfig dict. Use numvfs or
+      sriov_numvfs to set the number of virtual functions.
+
+- name: Set fact containing desired mlxconfig parameters
+  ansible.builtin.set_fact:
+    sriov_mlxconfig_desired: "{{ {'SRIOV_EN': 1, 'NUM_OF_VFS': sriov_numvfs} | combine(sriov_mlxconfig_params) }}"
+
+- name: Query current mlxconfig parameters
+  ansible.builtin.command:
+    argv: "{{ ['mlxconfig', '-d', pci_addr, '-e', 'q'] + (sriov_mlxconfig_desired.keys() | list) }}"
   register: mlxconfig_result
   become: true
   changed_when: false
+  check_mode: false
 
-- name: Abort SR-IOV configuration because reboot is disabled
-  ansible.builtin.fail:
-    msg: >
-      SR-IOV config changes require a reboot, but sriov_do_reboot is false.
-      Please run again with sriov_do_reboot set to true to reboot.
-  vars:
-    sriov_enabled: "{{ mlxconfig_result.stdout | regex_search('^.*SRIOV_EN.*True.*$', multiline=True) }}"
-    regex: ^.*NUM_OF_VFS.*?{{ sriov_numvfs }}.*$
-    num_of_vfs: "{{ mlxconfig_result.stdout | regex_search(regex, multiline=True) }}"
+- name: Determine required mlxconfig changes
+  ansible.builtin.set_fact:
+    sriov_mlxconfig_plan: "{{ mlxconfig_result.stdout | stackhpc.linux.mlxconfig_plan(sriov_mlxconfig_desired) }}"
+
+- name: Display required mlxconfig changes
+  ansible.builtin.debug:
+    var: sriov_mlxconfig_plan
+
+# This only stages the values for the next boot, so it is safe to apply even
+# when sriov_do_reboot is false.
+- name: Set firmware parameters with mlxconfig
+  ansible.builtin.command:
+    argv: "{{ ['mlxconfig', '-y', '-d', pci_addr, 'set'] + sriov_mlxconfig_plan.set_args }}"
+  become: true
+  changed_when: true
+  when: sriov_mlxconfig_plan.set_args | length > 0
+
+- name: Notify reboot handler for mlxconfig changes
+  ansible.builtin.debug:
+    msg: >-
+      Reboot required for mlxconfig changes on {{ pci_addr }}.
+      Set: {{ sriov_mlxconfig_plan.set_args | join(' ') or 'none' }}.
+      Pending from a previous run: {{ sriov_mlxconfig_plan.pending | join(' ') or 'none' }}.
+  changed_when: true
+  notify: "{{ sriov_restart_handler }}"
   when:
-    - (not sriov_enabled) or (not num_of_vfs)
+    - sriov_mlxconfig_plan.reboot_required
+    - sriov_do_reboot | bool
+
+- name: Record that mlxconfig changes require a reboot
+  ansible.builtin.set_fact:
+    sriov_reboot_reasons: >-
+      {{ sriov_reboot_reasons | default([]) + ['mlxconfig parameters on ' ~ pci_addr ~ ': '
+         ~ (sriov_mlxconfig_plan.set.keys() | list + sriov_mlxconfig_plan.pending) | join(', ')] }}
+  when:
+    - sriov_mlxconfig_plan.reboot_required
     - not sriov_do_reboot | bool
-
-- name: Enable SR-IOV with mlxconfig
-  ansible.builtin.command: mlxconfig -y -d {{ pci_addr }} set SRIOV_EN=1
-  become: true
-  vars:
-    sriov_enabled: "{{ mlxconfig_result.stdout | regex_search('^.*SRIOV_EN.*True.*$', multiline=True) }}"
-  when: not sriov_enabled
-  notify: "{{ sriov_restart_handler }}"
-  changed_when: true
-
-- name: Set numvfs with mlxconfig
-  ansible.builtin.command: mlxconfig -y -d {{ pci_addr }} set NUM_OF_VFS={{ sriov_numvfs }}
-  become: true
-  vars:
-    regex: ^.*NUM_OF_VFS.*?{{ sriov_numvfs }}.*$
-    num_of_vfs: "{{ mlxconfig_result.stdout | regex_search(regex, multiline=True) }}"
-  when: not num_of_vfs
-  notify: "{{ sriov_restart_handler }}"
-  changed_when: true
