@@ -1,0 +1,15 @@
+
+Device #1:
+----------
+
+Device type:    ConnectX6LX     
+Name:           MCX631102AN-ADA_Ax
+Description:    ConnectX-6 Lx EN adapter card; 25GbE ; Dual-port SFP28; PCIe 4.0 x8; No Crypto
+Device:         0000:37:00.0    
+
+Configurations:                                      Default         Current         Next Boot
+         SRIOV_EN                                    True(1)         True(1)         True(1)         
+         NUM_OF_VFS                                  8               8               8               
+         VF_LOG_BAR_SIZE                             0               0               0               
+         ROCE_CC_PRIO_MASK_P1                        255             255             255             
+         PCI_ATOMIC_MODE                             PCI_ATOMIC_DISABLED_EXT_ATOMIC_ENABLED(0) PCI_ATOMIC_DISABLED_EXT_ATOMIC_ENABLED(0) PCI_ATOMIC_DISABLED_EXT_ATOMIC_ENABLED(0)

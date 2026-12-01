@@ -54,7 +54,7 @@ sriov_mellanox_vendor_ids:
 # Mellanox devices, e.g:
 #   sriov_mlxconfig:
 #     VF_LOG_BAR_SIZE: 5
-# Keys are mlxconfig parameter names (case insensitive) and values are passed
+# Keys are mlxconfig parameter names (case sensitive) and values are passed
 # to "mlxconfig set KEY=VALUE". Values must be strings, integers or booleans,
 # and may be given as shown by "mlxconfig q", or as the name or number of a
 # named value (e.g. ETH or 2 for ETH(2)). Integers are compared numerically,
