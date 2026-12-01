@@ -26,7 +26,8 @@ list of the changes that require a reboot. Mellanox firmware changes that are
 staged but not yet active, and virtual function configuration changes made
 since the last boot, continue to fail the role until the host is rebooted
 (where needed, this is tracked using marker files under `/run`).
-Kernel command line changes are not applied when a reboot is not allowed.
+Kernel command line changes are not applied when a reboot is not allowed: the
+`grubcmdline` role fails immediately instead.
 
 Mellanox firmware parameters
 ----------------------------
@@ -38,7 +39,9 @@ Parameters are only set when they differ from the next boot configuration.
 way. Changes that are staged but not yet active are detected using
 `mlxconfig -e q`. On devices or firmware that do not support it, the role falls
 back to `mlxconfig q`, which cannot show them; instead, changes staged by the
-role are recorded in a marker file under `/run` until the next boot.
+role are recorded in a marker file under `/run` until the next boot. Parameters
+that apply to a whole adapter, such as `LINK_TYPE_P1`, must have the same value
+for every port of that adapter.
 
 Dependencies
 ------------
