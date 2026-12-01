@@ -5,6 +5,8 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+import os
+
 import pytest
 
 from ansible.errors import AnsibleFilterError
@@ -15,6 +17,17 @@ from ansible_collections.stackhpc.linux.plugins.filter.mlxconfig import (
     mlxconfig_value_matches,
 )
 
+FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures", "mlxconfig")
+
+
+def fixture(name):
+    with open(os.path.join(FIXTURES, name)) as f:
+        return f.read()
+
+
+# Synthetic output, for states that could not be captured from real hardware
+# without changing its configuration: values differing from default ('*'
+# markers and the trailing note) and changes pending a reboot.
 QUERY_OUTPUT = """
 Device #1:
 ----------
@@ -155,11 +168,6 @@ def test_plan_pending_named_value():
     assert plan["pending"] == ["ADVANCED_PCI_SETTINGS"]
 
 
-def test_plan_lower_case_key():
-    plan = mlxconfig_plan(QUERY_OUTPUT, {"vf_log_bar_size": 3})
-    assert plan["set_args"] == ["VF_LOG_BAR_SIZE=3"]
-
-
 def test_plan_array_without_index():
     with pytest.raises(AnsibleFilterError, match=r"MODULE_SPLIT_M0\[0\]"):
         mlxconfig_plan(QUERY_OUTPUT, {"MODULE_SPLIT_M0": 1})
@@ -200,15 +208,85 @@ def test_parse_errors(output, match):
 @pytest.mark.parametrize("value", [None, 1.0, [1], {"a": 1}, "", "  "])
 def test_params_invalid_values(value):
     with pytest.raises(AnsibleFilterError, match="FOO"):
-        mlxconfig_params({"foo": value})
+        mlxconfig_params({"FOO": value})
 
 
-def test_params_duplicate_after_upper_case():
-    with pytest.raises(AnsibleFilterError, match="more than once"):
-        mlxconfig_params({"foo": 1, "FOO": 2})
-
-
-def test_params_normalises():
-    assert mlxconfig_params({"vf_log_bar_size": 3, "SRIOV_EN": True}) == {
-        "VF_LOG_BAR_SIZE": 3, "SRIOV_EN": True}
+def test_params_preserves_case():
+    # mlxconfig parameter names are case sensitive.
+    assert mlxconfig_params({"EXP_ROM_UEFI_x86_ENABLE": 1, "SRIOV_EN": True}) == {
+        "EXP_ROM_UEFI_x86_ENABLE": 1, "SRIOV_EN": True}
     assert mlxconfig_params(None) == {}
+
+
+# Tests against real output captured from a ConnectX-6 Lx. See
+# fixtures/mlxconfig/README.md.
+
+
+def test_real_parse_all():
+    params = mlxconfig_parse_query(fixture("cx6lx_e_q_all.txt"))
+    assert len(params) == 193
+    assert params["SRIOV_EN"] == {
+        "default": "True(1)", "current": "True(1)", "next_boot": "True(1)"}
+    assert params["NUM_OF_VFS"]["next_boot"] == "8"
+    assert params["HOST_CHAINING_DESCRIPTORS"]["next_boot"] == "Array[0..7]"
+    assert params["EXP_ROM_UEFI_x86_ENABLE"]["current"] == "True(1)"
+    assert params["PCI_ATOMIC_MODE"]["next_boot"] == (
+        "PCI_ATOMIC_DISABLED_EXT_ATOMIC_ENABLED(0)")
+    assert params["LAG_RESOURCE_ALLOCATION"]["default"] == "DEVICE_DEFAULT(0)"
+    assert "Device" not in params
+
+
+def test_real_parse_next_boot_only():
+    params = mlxconfig_parse_query(fixture("cx6lx_q_all.txt"))
+    assert len(params) == 193
+    assert params["SRIOV_EN"] == {"next_boot": "True(1)"}
+    assert params["PCI_ATOMIC_MODE"] == {
+        "next_boot": "PCI_ATOMIC_DISABLED_EXT_ATOMIC_ENABLED(0)"}
+
+
+def test_real_plan_up_to_date():
+    plan = mlxconfig_plan(fixture("cx6lx_e_q_keys.txt"), {
+        "SRIOV_EN": True, "NUM_OF_VFS": "8", "VF_LOG_BAR_SIZE": 0,
+        "ROCE_CC_PRIO_MASK_P1": "0xff",
+        "PCI_ATOMIC_MODE": "PCI_ATOMIC_DISABLED_EXT_ATOMIC_ENABLED",
+    })
+    assert plan == {"set": {}, "set_args": [], "pending": [], "reboot_required": False}
+
+
+def test_real_plan_set():
+    plan = mlxconfig_plan(fixture("cx6lx_e_q_keys.txt"), {
+        "SRIOV_EN": 1, "NUM_OF_VFS": 16, "VF_LOG_BAR_SIZE": 3,
+    })
+    assert plan["set_args"] == ["NUM_OF_VFS=16", "VF_LOG_BAR_SIZE=3"]
+    assert plan["pending"] == []
+    assert plan["reboot_required"] is True
+
+
+def test_real_plan_array_index():
+    plan = mlxconfig_plan(fixture("cx6lx_e_q_array_index.txt"), {
+        "HOST_CHAINING_DESCRIPTORS[0]": 13,
+        "PCI_DOWNSTREAM_PORT_OWNER[3]": "DEVICE_DEFAULT",
+    })
+    assert plan["reboot_required"] is False
+
+
+def test_real_plan_array_no_index():
+    with pytest.raises(AnsibleFilterError, match=r"HOST_CHAINING_DESCRIPTORS\[0\]"):
+        mlxconfig_plan(fixture("cx6lx_e_q_array_no_index.txt"),
+                       {"HOST_CHAINING_DESCRIPTORS": 13})
+
+
+def test_real_plan_mixed_case_key():
+    output = fixture("cx6lx_e_q_mixed_case.txt")
+    plan = mlxconfig_plan(output, {"EXP_ROM_UEFI_x86_ENABLE": False})
+    assert plan["set_args"] == ["EXP_ROM_UEFI_x86_ENABLE=0"]
+    with pytest.raises(AnsibleFilterError, match="not found"):
+        mlxconfig_plan(output, {"EXP_ROM_UEFI_X86_ENABLE": False})
+
+
+def test_real_unknown_parameter_output():
+    # mlxconfig exits non-zero here, so the role fails before the filter is
+    # used, but the filter should still give a sensible error.
+    with pytest.raises(AnsibleFilterError, match="BOGUS_PARAM not found"):
+        mlxconfig_plan(fixture("cx6lx_e_q_unknown_param.txt"),
+                       {"SRIOV_EN": 1, "BOGUS_PARAM": 1})

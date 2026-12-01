@@ -57,8 +57,8 @@
 - name: Fail if built-in mlxconfig parameters are set in sriov_mlxconfig
   ansible.builtin.assert:
     that:
-      - "'SRIOV_EN' not in sriov_mlxconfig_custom"
-      - "'NUM_OF_VFS' not in sriov_mlxconfig_custom"
+      - "'SRIOV_EN' not in sriov_mlxconfig_custom.keys() | map('upper')"
+      - "'NUM_OF_VFS' not in sriov_mlxconfig_custom.keys() | map('upper')"
     fail_msg: >
       SRIOV_EN and NUM_OF_VFS are managed by the sriov role and must not be set
       in sriov_mlxconfig or a device's mlxconfig dict. Use numvfs or

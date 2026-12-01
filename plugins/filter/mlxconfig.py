@@ -32,10 +32,10 @@ def _desired_to_string(value):
 
 
 def mlxconfig_params(params):
-    """Validate and normalise a dict of desired mlxconfig parameters.
+    """Validate a dict of desired mlxconfig parameters.
 
-    Parameter names are upper-cased, as mlxconfig prints them that way.
-    Values must be strings, integers or booleans.
+    Parameter names are case sensitive (e.g. EXP_ROM_UEFI_x86_ENABLE), so are
+    passed through unchanged. Values must be strings, integers or booleans.
     """
     if params is None:
         return {}
@@ -44,10 +44,7 @@ def mlxconfig_params(params):
             "mlxconfig parameters must be a dict, got %s" % type(params).__name__)
     result = {}
     for key, value in params.items():
-        name = str(key).strip().upper()
-        if name in result:
-            raise AnsibleFilterError(
-                "mlxconfig parameter %s is specified more than once" % name)
+        name = str(key).strip()
         # NOTE: bool is a subclass of int.
         if isinstance(value, float) or not isinstance(value, (str, int)):
             raise AnsibleFilterError(
