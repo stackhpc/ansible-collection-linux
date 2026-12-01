@@ -123,7 +123,7 @@
       - ^intel_iommu=
     kernel_restart_handler: "{{ sriov_restart_handler }}"
     grubcmdline_do_reboot: "{{ sriov_do_reboot }}"
-  when: ansible_facts.processor | select('search','Intel')
+  when: ansible_facts.processor | select('search', 'Intel') | list | length > 0
 
 - name: Set iommu=pt
   ansible.builtin.include_role:

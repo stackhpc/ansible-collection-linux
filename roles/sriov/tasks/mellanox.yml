@@ -5,6 +5,7 @@
   with_items: "{{ sriov_devices | map(attribute='name') | list }}"
   register: network_devices
   changed_when: false
+  check_mode: false
 
 - name: Set default value for sriov_pci_addrs
   ansible.builtin.set_fact:

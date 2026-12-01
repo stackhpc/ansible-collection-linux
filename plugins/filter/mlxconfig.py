@@ -31,6 +31,35 @@ def _desired_to_string(value):
     return str(value).strip()
 
 
+def mlxconfig_params(params):
+    """Validate and normalise a dict of desired mlxconfig parameters.
+
+    Parameter names are upper-cased, as mlxconfig prints them that way.
+    Values must be strings, integers or booleans.
+    """
+    if params is None:
+        return {}
+    if not isinstance(params, dict):
+        raise AnsibleFilterError(
+            "mlxconfig parameters must be a dict, got %s" % type(params).__name__)
+    result = {}
+    for key, value in params.items():
+        name = str(key).strip().upper()
+        if name in result:
+            raise AnsibleFilterError(
+                "mlxconfig parameter %s is specified more than once" % name)
+        # NOTE: bool is a subclass of int.
+        if isinstance(value, float) or not isinstance(value, (str, int)):
+            raise AnsibleFilterError(
+                "mlxconfig parameter %s has invalid value %r: values must be "
+                "strings, integers or booleans" % (name, value))
+        if _desired_to_string(value) == "":
+            raise AnsibleFilterError(
+                "mlxconfig parameter %s must not have an empty value" % name)
+        result[name] = value
+    return result
+
+
 def mlxconfig_value_matches(current, desired):
     """Return True if an mlxconfig query value matches a desired value.
 
@@ -121,13 +150,12 @@ def mlxconfig_plan(output, desired):
                         changes waiting for a reboot can be detected.
     reboot_required: true if set or pending is non-empty.
     """
-    if not isinstance(desired, dict):
-        raise AnsibleFilterError("mlxconfig_plan: desired parameters must be a dict")
+    desired = mlxconfig_params(desired)
     params = mlxconfig_parse_query(output)
     missing = [key for key in desired if key not in params]
     if missing:
         raise AnsibleFilterError(
-            "mlxconfig_plan: parameter(s) %s not found in mlxconfig query output. "
+            "mlxconfig parameter(s) %s not found in mlxconfig query output. "
             "Check the parameter names are supported by this device. "
             "Query output was:\n%s" % (", ".join(missing), output)
         )
@@ -135,6 +163,10 @@ def mlxconfig_plan(output, desired):
     pending = []
     for key, value in desired.items():
         values = params[key]
+        if values["next_boot"].startswith("Array["):
+            raise AnsibleFilterError(
+                "mlxconfig parameter %s is an array: set each element "
+                "individually, e.g. %s[0]" % (key, key))
         if not mlxconfig_value_matches(values["next_boot"], value):
             to_set[key] = _desired_to_string(value)
         elif "current" in values and values["current"] != values["next_boot"]:
@@ -151,6 +183,7 @@ def mlxconfig_plan(output, desired):
 class FilterModule(object):
     def filters(self):
         return {
+            "mlxconfig_params": mlxconfig_params,
             "mlxconfig_plan": mlxconfig_plan,
             "mlxconfig_value_matches": mlxconfig_value_matches,
         }

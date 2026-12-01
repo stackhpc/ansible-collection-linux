@@ -9,6 +9,7 @@ import pytest
 
 from ansible.errors import AnsibleFilterError
 from ansible_collections.stackhpc.linux.plugins.filter.mlxconfig import (
+    mlxconfig_params,
     mlxconfig_parse_query,
     mlxconfig_plan,
     mlxconfig_value_matches,
@@ -31,6 +32,8 @@ Configurations:                                          Default             Cur
          LINK_TYPE_P1                                IB(1)               ETH(2)              ETH(2)
          ROCE_CC_PRIO_MASK_P1                        255                 255                 255
          MODULE_SPLIT_M0[0]                          1                   1                   1
+         MODULE_SPLIT_M0                             Array[0..15]        Array[0..15]        Array[0..15]
+*        ADVANCED_PCI_SETTINGS                       False(0)            False(0)            True(1)
 The '*' shows parameters with next value different from default/current value.
 """
 
@@ -146,6 +149,42 @@ def test_plan_next_boot_only():
     assert plan["reboot_required"] is False
 
 
+def test_plan_pending_named_value():
+    plan = mlxconfig_plan(QUERY_OUTPUT, {"ADVANCED_PCI_SETTINGS": True})
+    assert plan["set"] == {}
+    assert plan["pending"] == ["ADVANCED_PCI_SETTINGS"]
+
+
+def test_plan_lower_case_key():
+    plan = mlxconfig_plan(QUERY_OUTPUT, {"vf_log_bar_size": 3})
+    assert plan["set_args"] == ["VF_LOG_BAR_SIZE=3"]
+
+
+def test_plan_array_without_index():
+    with pytest.raises(AnsibleFilterError, match=r"MODULE_SPLIT_M0\[0\]"):
+        mlxconfig_plan(QUERY_OUTPUT, {"MODULE_SPLIT_M0": 1})
+
+
+def test_parse_next_boot_only_with_marker():
+    output = """
+Configurations:                                      Next Boot
+         SRIOV_EN                                    True(1)
+*        NUM_OF_VFS                                  16
+"""
+    params = mlxconfig_parse_query(output)
+    assert params == {"SRIOV_EN": {"next_boot": "True(1)"},
+                      "NUM_OF_VFS": {"next_boot": "16"}}
+    # No Current column, so nothing can be pending.
+    plan = mlxconfig_plan(output, {"NUM_OF_VFS": 16, "SRIOV_EN": 1})
+    assert plan["reboot_required"] is False
+
+
+def test_parse_ignores_unindented_notes():
+    params = mlxconfig_parse_query(QUERY_OUTPUT + "Please reboot to apply now\n")
+    assert "Please" not in params
+    assert "The" not in params
+
+
 @pytest.mark.parametrize("output,match", [
     ("", "no 'Configurations:' header"),
     ("-E- Failed to open device\n", "no 'Configurations:' header"),
@@ -156,3 +195,20 @@ def test_plan_next_boot_only():
 def test_parse_errors(output, match):
     with pytest.raises(AnsibleFilterError, match=match):
         mlxconfig_parse_query(output)
+
+
+@pytest.mark.parametrize("value", [None, 1.0, [1], {"a": 1}, "", "  "])
+def test_params_invalid_values(value):
+    with pytest.raises(AnsibleFilterError, match="FOO"):
+        mlxconfig_params({"foo": value})
+
+
+def test_params_duplicate_after_upper_case():
+    with pytest.raises(AnsibleFilterError, match="more than once"):
+        mlxconfig_params({"foo": 1, "FOO": 2})
+
+
+def test_params_normalises():
+    assert mlxconfig_params({"vf_log_bar_size": 3, "SRIOV_EN": True}) == {
+        "VF_LOG_BAR_SIZE": 3, "SRIOV_EN": True}
+    assert mlxconfig_params(None) == {}
