@@ -117,6 +117,8 @@ def mlxconfig_plan(output, desired):
     pending: parameters already set to the desired value for Next Boot, but
              whose Current value differs, i.e. waiting for a reboot. Always
              empty if there is no Current column.
+    pending_detectable: true if the output has a Current column, so that
+                        changes waiting for a reboot can be detected.
     reboot_required: true if set or pending is non-empty.
     """
     if not isinstance(desired, dict):
@@ -141,6 +143,7 @@ def mlxconfig_plan(output, desired):
         "set": to_set,
         "set_args": ["%s=%s" % (k, v) for k, v in to_set.items()],
         "pending": pending,
+        "pending_detectable": all("current" in params[key] for key in desired),
         "reboot_required": bool(to_set or pending),
     }
 

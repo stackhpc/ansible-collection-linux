@@ -24,7 +24,8 @@ and kernel command line arguments, only take effect after a reboot. When
 changes are still applied where possible, and the role fails at the end with a
 list of the changes that require a reboot. Mellanox firmware changes that are
 staged but not yet active, and virtual function configuration changes made
-since the last boot, continue to fail the role until the host is rebooted.
+since the last boot, continue to fail the role until the host is rebooted
+(where needed, this is tracked using marker files under `/run`).
 Kernel command line changes are not applied when a reboot is not allowed.
 
 Mellanox firmware parameters
@@ -35,8 +36,9 @@ Arbitrary firmware parameters can be set on Mellanox devices with
 Parameters are only set when they differ from the next boot configuration.
 `SRIOV_EN` and `NUM_OF_VFS` are managed by the role and may not be set this
 way. Changes that are staged but not yet active are detected using
-`mlxconfig -e q`; on devices or firmware that do not support it, the role falls
-back to `mlxconfig q`, and such changes are not detected.
+`mlxconfig -e q`. On devices or firmware that do not support it, the role falls
+back to `mlxconfig q`, which cannot show them; instead, changes staged by the
+role are recorded in a marker file under `/run` until the next boot.
 
 Dependencies
 ------------

@@ -73,7 +73,8 @@ def test_plan_up_to_date():
         "SRIOV_EN": 1, "VF_LOG_BAR_SIZE": 1, "LINK_TYPE_P1": "ETH",
         "ROCE_CC_PRIO_MASK_P1": "0xff", "MODULE_SPLIT_M0[0]": 1,
     })
-    assert plan == {"set": {}, "set_args": [], "pending": [], "reboot_required": False}
+    assert plan == {"set": {}, "set_args": [], "pending": [],
+                    "pending_detectable": True, "reboot_required": False}
 
 
 def test_plan_set():
@@ -139,6 +140,7 @@ def test_plan_next_boot_only():
     assert plan["set_args"] == ["VF_LOG_BAR_SIZE=3"]
     # No Current column, so nothing can be pending.
     assert plan["pending"] == []
+    assert plan["pending_detectable"] is False
     assert plan["reboot_required"] is True
     plan = mlxconfig_plan(NEXT_BOOT_ONLY_OUTPUT, {"SRIOV_EN": 1, "NUM_OF_VFS": 8})
     assert plan["reboot_required"] is False

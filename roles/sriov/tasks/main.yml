@@ -3,6 +3,15 @@
   ansible.builtin.set_fact:
     sriov_reboot_reasons: []
 
+- name: Ensure reboot marker directory exists
+  ansible.builtin.file:
+    path: "{{ sriov_reboot_marker_dir }}"
+    state: directory
+    mode: "0755"
+  become: true
+  # Recreated after every boot, as it is in /run.
+  changed_when: false
+
 - name: Include action tasks
   ansible.builtin.include_tasks: "{{ sriov_action | default('all') }}.yml"
 

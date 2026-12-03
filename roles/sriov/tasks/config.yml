@@ -1,4 +1,24 @@
 ---
+# Virtual function configuration changes only take effect after a reboot. A
+# marker file in /run, which is cleared on boot, records that a reboot is
+# required. It is written before making any changes, so that the requirement is
+# not lost if the run is interrupted, and removed again if nothing changed.
+- name: Check for virtual function configuration changes awaiting a reboot
+  ansible.builtin.stat:
+    path: "{{ sriov_vf_reboot_marker }}"
+  register: sriov_vf_reboot_marker_result
+
+- name: Record that virtual function configuration may be changed
+  ansible.builtin.copy:
+    dest: "{{ sriov_vf_reboot_marker }}"
+    content: |
+      Virtual function configuration was changed by the stackhpc.linux.sriov
+      role. A reboot is required for it to take effect.
+    mode: "0644"
+  become: true
+  changed_when: false
+  when: not sriov_vf_reboot_marker_result.stat.exists
+
 - name: Persist sriov_numvfs with udev rule
   ansible.builtin.blockinfile:
     path: "{{ sriov_udev_rule_path }}"
@@ -57,15 +77,6 @@
     - device.numvfs_driver | default(sriov_numvfs_driver) == 'systemd'
     - device.on_boot_configuration_enabled | default(true)
 
-# Virtual function configuration changes only take effect after a reboot. When
-# they are applied without one, a marker file is created in /run, which is
-# cleared on boot. While it exists, a reboot is still required, even if the
-# configuration has not changed since.
-- name: Check for virtual function configuration changes awaiting a reboot
-  ansible.builtin.stat:
-    path: "{{ sriov_vf_reboot_marker }}"
-  register: sriov_vf_reboot_marker_result
-
 - name: Notify reboot handler for virtual function configuration changes
   ansible.builtin.debug:
     msg: Reboot required for virtual function configuration changes
@@ -88,19 +99,15 @@
     - not sriov_do_reboot | bool
   vars: *sriov_vf_config_changed_vars
 
-- name: Record that virtual function configuration changes are awaiting a reboot
-  ansible.builtin.copy:
-    dest: "{{ sriov_vf_reboot_marker }}"
-    content: |
-      Virtual function configuration was changed by the stackhpc.linux.sriov
-      role. A reboot is required for it to take effect.
-    mode: "0644"
-    owner: root
-    group: root
+- name: Remove marker as virtual function configuration has not changed
+  ansible.builtin.file:
+    path: "{{ sriov_vf_reboot_marker }}"
+    state: absent
   become: true
+  changed_when: false
   when:
-    - sriov_vf_config_changed | bool
-    - not sriov_do_reboot | bool
+    - not sriov_vf_reboot_marker_result.stat.exists
+    - not sriov_vf_config_changed | bool
   vars: *sriov_vf_config_changed_vars
 
 # NOTE: The grubcmdline role checks the running kernel command line, and fails

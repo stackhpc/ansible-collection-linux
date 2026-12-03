@@ -97,6 +97,28 @@
   ansible.builtin.debug:
     var: sriov_mlxconfig_plan
 
+# If changes waiting for a reboot cannot be detected from the query output
+# (i.e. the plain query fallback was used), record them in a marker file in
+# /run, which is cleared on boot. It is written before staging the changes, so
+# that the requirement is not lost if the run is interrupted.
+- name: Check for mlxconfig changes awaiting a reboot
+  ansible.builtin.stat:
+    path: "{{ sriov_mlxconfig_reboot_marker }}"
+  register: sriov_mlxconfig_reboot_marker_result
+
+- name: Record that mlxconfig changes are awaiting a reboot
+  ansible.builtin.copy:
+    dest: "{{ sriov_mlxconfig_reboot_marker }}"
+    content: |
+      mlxconfig parameters on {{ pci_addr }} were changed by the
+      stackhpc.linux.sriov role. A reboot is required for them to take effect.
+    mode: "0644"
+  become: true
+  changed_when: false
+  when:
+    - sriov_mlxconfig_plan.set_args | length > 0
+    - not sriov_mlxconfig_plan.pending_detectable
+
 # This only stages the values for the next boot, so it is safe to apply even
 # when sriov_do_reboot is false.
 - name: Set firmware parameters with mlxconfig
@@ -109,20 +131,28 @@
 - name: Notify reboot handler for mlxconfig changes
   ansible.builtin.debug:
     msg: >-
-      Reboot required for mlxconfig changes on {{ pci_addr }}.
+      Reboot required for mlxconfig parameters on {{ pci_addr }}:
+      {{ sriov_mlxconfig_reboot_params | join(', ') }}.
       Set: {{ sriov_mlxconfig_plan.set_args | join(' ') or 'none' }}.
-      Pending from a previous run: {{ sriov_mlxconfig_plan.pending | join(' ') or 'none' }}.
   changed_when: true
   notify: "{{ sriov_restart_handler }}"
   when:
-    - sriov_mlxconfig_plan.reboot_required
+    - sriov_mlxconfig_reboot_required | bool
     - sriov_do_reboot | bool
+  vars: &sriov_mlxconfig_reboot_vars
+    sriov_mlxconfig_reboot_required: >-
+      {{ sriov_mlxconfig_plan.reboot_required
+         or sriov_mlxconfig_reboot_marker_result.stat.exists }}
+    sriov_mlxconfig_reboot_params: >-
+      {{ (sriov_mlxconfig_plan.set.keys() | list + sriov_mlxconfig_plan.pending)
+         or ['changes staged by a previous run'] }}
 
 - name: Record that mlxconfig changes require a reboot
   ansible.builtin.set_fact:
     sriov_reboot_reasons: >-
       {{ sriov_reboot_reasons | default([]) + ['mlxconfig parameters on ' ~ pci_addr ~ ': '
-         ~ (sriov_mlxconfig_plan.set.keys() | list + sriov_mlxconfig_plan.pending) | join(', ')] }}
+         ~ sriov_mlxconfig_reboot_params | join(', ')] }}
   when:
-    - sriov_mlxconfig_plan.reboot_required
+    - sriov_mlxconfig_reboot_required | bool
     - not sriov_do_reboot | bool
+  vars: *sriov_mlxconfig_reboot_vars
