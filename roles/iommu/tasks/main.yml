@@ -8,7 +8,7 @@
       - intel_iommu=on
     kernel_cmdline_remove: # noqa: var-naming[no-role-prefix]
       - ^intel_iommu=
-  when: ansible_facts.processor | select('search','Intel')
+  when: ansible_facts.processor | select('search', 'Intel') | list | length > 0
 
 - name: Set iommu=pt
   ansible.builtin.include_role:

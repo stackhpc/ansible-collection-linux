@@ -20,10 +20,13 @@
 - name: Fail because a reboot is required but sriov_do_reboot is false
   ansible.builtin.fail:
     msg: >
-      SR-IOV configuration changes have been applied but require a reboot to
-      take effect, and sriov_do_reboot is false. Please reboot the host, or run
-      again with sriov_do_reboot set to true to let the role reboot it.
-      Changes requiring a reboot: {{ sriov_reboot_reasons | join('; ') }}
+      {{ sriov_reboot_msg_prefix }} a reboot to take effect, and
+      sriov_do_reboot is false. Please reboot the host, or run again with
+      sriov_do_reboot set to true to let the role reboot it. Changes requiring a reboot: {{ sriov_reboot_reasons | join('; ') }}
+  vars:
+    sriov_reboot_msg_prefix: >-
+      {{ 'SR-IOV configuration changes would require' if ansible_check_mode
+         else 'SR-IOV configuration changes have been applied where possible, but require' }}
   when:
     - not sriov_do_reboot | bool
     - sriov_reboot_reasons | length > 0

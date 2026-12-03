@@ -1,0 +1,11 @@
+
+Device #1:
+----------
+
+Device type:    ConnectX6LX     
+Name:           MCX631102AN-ADA_Ax
+Description:    ConnectX-6 Lx EN adapter card; 25GbE ; Dual-port SFP28; PCIe 4.0 x8; No Crypto
+Device:         0000:37:00.0    
+
+Configurations:                                      Default         Current         Next Boot
+-E- Unknown Parameter: BOGUS_PARAM

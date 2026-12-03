@@ -23,3 +23,7 @@ cover/
 
 # Collection builds
 *.tar.gz
+
+# Python
+__pycache__/
+.pytest_cache/
