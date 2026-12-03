@@ -29,10 +29,10 @@
   register: vendors
   changed_when: false
 
-- name: Set default value for sriov_pci_addrs
+- name: Set fact containing device metadata
   ansible.builtin.set_fact:
     device_meta: "{{ sriov_devices | map(attribute='name') | zip(vendors.results | map(attribute='content') | map('b64decode') | map('trim'), sriov_pci_addrs, sriov_devices
-      | map(attribute='numvfs', default=sriov_numvfs)) | list }}"
+      | map(attribute='numvfs', default=sriov_numvfs), sriov_devices | map(attribute='mlxconfig', default={})) | list }}"
 
 - name: Display device_meta variable
   ansible.builtin.debug:
@@ -41,7 +41,11 @@
 - name: Include tasks in mlxconfig.yml
   ansible.builtin.include_tasks: mlxconfig.yml
   vars:
-    pci_addr: "{{ item[2] }}"
-    sriov_numvfs: "{{ item[3] }}"
+    pci_addr: "{{ sriov_device_meta[2] }}"
+    sriov_numvfs: "{{ sriov_device_meta[3] }}"
+    sriov_mlxconfig_params: "{{ sriov_mlxconfig | combine(sriov_device_meta[4]) }}"
   loop: "{{ device_meta }}"
-  when: item[1] in sriov_mellanox_vendor_ids
+  loop_control:
+    loop_var: sriov_device_meta
+    label: "{{ sriov_device_meta[0] }}"
+  when: sriov_device_meta[1] in sriov_mellanox_vendor_ids
