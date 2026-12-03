@@ -28,10 +28,10 @@ The role will attempt to install a driver from ``vgpu_driver_url``. Currently th
 the data center drivers such as the
 [Nvidia GRID drivers](https://docs.nvidia.com/grid/latest/grid-software-quick-start-guide/index.html#redeeming-pak-and-downloading-grid-software)
 or the [AI enterprise drivers](https://www.nvidia.com/en-gb/data-center/products/ai-enterprise/); 
-both of which can be obtained from the NVIDIA licensing portal. The use of data centre drivers is not mandatory
+both of which can be obtained from the NVIDIA licensing portal. The use of data center drivers is not mandatory
 if you only want to use MIG without vGPUs.
 
-The location of this file can be customised with the `vgpu_driver_url` variable, e.g to use an artifact uploaded to a http server:
+The location of this file can be customized with the `vgpu_driver_url` variable, e.g to use an artifact uploaded to a http server:
 
 ```
 vgpu_driver_url: http://seed/pulp/content/nvidia/NVIDIA-GRID-Linux-KVM-525.85.07-525.85.05-528.24.zip
