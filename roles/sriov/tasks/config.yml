@@ -57,6 +57,15 @@
     - device.numvfs_driver | default(sriov_numvfs_driver) == 'systemd'
     - device.on_boot_configuration_enabled | default(true)
 
+# Virtual function configuration changes only take effect after a reboot. When
+# they are applied without one, a marker file is created in /run, which is
+# cleared on boot. While it exists, a reboot is still required, even if the
+# configuration has not changed since.
+- name: Check for virtual function configuration changes awaiting a reboot
+  ansible.builtin.stat:
+    path: "{{ sriov_vf_reboot_marker }}"
+  register: sriov_vf_reboot_marker_result
+
 - name: Notify reboot handler for virtual function configuration changes
   ansible.builtin.debug:
     msg: Reboot required for virtual function configuration changes
@@ -68,11 +77,27 @@
   vars: &sriov_vf_config_changed_vars
     sriov_vf_config_changed: >-
       {{ sriov_udev_result is changed or sriov_unit_result is changed
-         or sriov_unit_enable_result is changed }}
+         or sriov_unit_enable_result is changed
+         or sriov_vf_reboot_marker_result.stat.exists }}
 
 - name: Record that virtual function configuration changes require a reboot
   ansible.builtin.set_fact:
     sriov_reboot_reasons: "{{ sriov_reboot_reasons | default([]) + ['virtual function configuration (udev rule or systemd unit)'] }}"
+  when:
+    - sriov_vf_config_changed | bool
+    - not sriov_do_reboot | bool
+  vars: *sriov_vf_config_changed_vars
+
+- name: Record that virtual function configuration changes are awaiting a reboot
+  ansible.builtin.copy:
+    dest: "{{ sriov_vf_reboot_marker }}"
+    content: |
+      Virtual function configuration was changed by the stackhpc.linux.sriov
+      role. A reboot is required for it to take effect.
+    mode: "0644"
+    owner: root
+    group: root
+  become: true
   when:
     - sriov_vf_config_changed | bool
     - not sriov_do_reboot | bool

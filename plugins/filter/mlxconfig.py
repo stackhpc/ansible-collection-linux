@@ -11,16 +11,9 @@ import re
 
 from ansible.errors import AnsibleFilterError
 
-# Matches a parameter line of 'mlxconfig -e q' output, e.g:
-#   *        NUM_OF_VFS            8            16            16
-#            SRIOV_EN              True(1)      True(1)       True(1)
-# Lines are optionally prefixed with '*' when the value differs from default.
-_PARAM_LINE = re.compile(
-    r"^[\s*]*(?P<key>[A-Za-z0-9_\[\]\.]+)\s+(?P<default>\S+)\s+"
-    r"(?P<current>\S+)\s+(?P<next_boot>\S+)\s*$"
-)
 # e.g. True(1), ETH(2), _256KB(1)
 _NAMED_VALUE = re.compile(r"^(?P<name>.*)\((?P<number>[^()]+)\)$")
+_COLUMNS = {"default": "default", "current": "current", "next boot": "next_boot"}
 
 
 def _to_int(value):
@@ -59,23 +52,56 @@ def mlxconfig_value_matches(current, desired):
     return any(_to_int(c) == desired_int for c in candidates)
 
 
+def _layout_error(reason, output):
+    return AnsibleFilterError(
+        "Unable to parse mlxconfig query output: %s. Output was:\n%s"
+        % (reason, output))
+
+
 def mlxconfig_parse_query(output):
-    """Parse 'mlxconfig -e q' output into a dict of parameter -> values."""
+    """Parse 'mlxconfig q' or 'mlxconfig -e q' output.
+
+    Returns a dict mapping each parameter to a dict of its values, keyed by
+    column ('default', 'current' and 'next_boot'). Which columns are present
+    depends on the options and the MFT version; 'next_boot' is always
+    present.
+
+    Example output:
+
+    Configurations:                              Default         Current         Next Boot
+    *        NUM_OF_VFS                          0               8               16
+             SRIOV_EN                            True(1)         True(1)         True(1)
+    The '*' shows parameters with next value different from default/current value.
+    """
     params = {}
-    in_configurations = False
+    columns = None
     for line in output.splitlines():
         if line.strip().startswith("Configurations:"):
-            in_configurations = True
+            header = line.strip()[len("Configurations:"):].strip()
+            names = [n.strip().lower() for n in re.split(r"\s{2,}", header) if n.strip()]
+            if not names:
+                # Assume a single column holding the next boot value.
+                names = ["next boot"]
+            unknown = [n for n in names if n not in _COLUMNS]
+            if unknown or "next boot" not in names:
+                raise _layout_error(
+                    "unexpected columns in header: %s" % ", ".join(names), output)
+            columns = [_COLUMNS[n] for n in names]
             continue
-        if not in_configurations:
+        if columns is None:
             continue
-        match = _PARAM_LINE.match(line)
-        if match:
-            params[match.group("key")] = {
-                "default": match.group("default"),
-                "current": match.group("current"),
-                "next_boot": match.group("next_boot"),
-            }
+        # Parameter lines are indented, or start with a '*' marker. Notes
+        # after the table are not.
+        if not line.strip() or not re.match(r"^[\s*]", line):
+            continue
+        fields = line.strip().lstrip("*").split()
+        if len(fields) != len(columns) + 1:
+            raise _layout_error(
+                "expected %d values for each parameter, but found line: %r"
+                % (len(columns), line), output)
+        params[fields[0]] = dict(zip(columns, fields[1:]))
+    if columns is None:
+        raise _layout_error("no 'Configurations:' header found", output)
     return params
 
 
@@ -83,13 +109,14 @@ def mlxconfig_plan(output, desired):
     """Work out which mlxconfig parameters need setting or a reboot.
 
     Compares desired parameters against the output of
-    'mlxconfig -d <device> -e q KEY...' and returns a dict containing:
+    'mlxconfig -d <device> [-e] q KEY...' and returns a dict containing:
 
     set: parameters whose Next Boot value differs from the desired value,
          mapped to the value to pass to 'mlxconfig set'.
     set_args: the same as a list of KEY=VALUE strings.
     pending: parameters already set to the desired value for Next Boot, but
-             whose Current value differs, i.e. waiting for a reboot.
+             whose Current value differs, i.e. waiting for a reboot. Always
+             empty if there is no Current column.
     reboot_required: true if set or pending is non-empty.
     """
     if not isinstance(desired, dict):
@@ -108,7 +135,7 @@ def mlxconfig_plan(output, desired):
         values = params[key]
         if not mlxconfig_value_matches(values["next_boot"], value):
             to_set[key] = _desired_to_string(value)
-        elif values["current"] != values["next_boot"]:
+        elif "current" in values and values["current"] != values["next_boot"]:
             pending.append(key)
     return {
         "set": to_set,

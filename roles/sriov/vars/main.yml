@@ -1,2 +1,7 @@
 ---
 # vars file for stackhpc.linux.sriov
+
+# Marker file recording that virtual function configuration changes have been
+# applied but are awaiting a reboot. It must be on a filesystem that is cleared
+# on boot.
+sriov_vf_reboot_marker: /run/stackhpc-sriov-vf-reboot-required

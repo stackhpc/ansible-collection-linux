@@ -101,3 +101,56 @@ def test_plan_set_overrides_pending():
 def test_plan_missing_parameter():
     with pytest.raises(AnsibleFilterError, match="NOT_A_PARAM"):
         mlxconfig_plan(QUERY_OUTPUT, {"NOT_A_PARAM": 1})
+
+
+# Output of 'mlxconfig -d <pci> q' (without -e), as used on devices or firmware
+# that do not support showing default and current values. Taken from a
+# ConnectX-6 Lx, including trailing whitespace.
+NEXT_BOOT_ONLY_OUTPUT = "\n".join([
+    "",
+    "Device #1:",
+    "----------",
+    "",
+    "Device type:    ConnectX6LX     ",
+    "Name:           MCX631102AN-ADA_Ax",
+    "Description:    ConnectX-6 Lx EN adapter card; 25GbE ; Dual-port SFP28; PCIe 4.0 x8; No Crypto",
+    "Device:         0000:37:00.0    ",
+    "",
+    "Configurations:                                      Next Boot",
+    "         SRIOV_EN                                    True(1)         ",
+    "         NUM_OF_VFS                                  8               ",
+    "         VF_LOG_BAR_SIZE                             0               ",
+    "",
+])
+
+
+def test_parse_next_boot_only():
+    params = mlxconfig_parse_query(NEXT_BOOT_ONLY_OUTPUT)
+    assert params == {
+        "SRIOV_EN": {"next_boot": "True(1)"},
+        "NUM_OF_VFS": {"next_boot": "8"},
+        "VF_LOG_BAR_SIZE": {"next_boot": "0"},
+    }
+
+
+def test_plan_next_boot_only():
+    plan = mlxconfig_plan(NEXT_BOOT_ONLY_OUTPUT, {
+        "SRIOV_EN": 1, "NUM_OF_VFS": 8, "VF_LOG_BAR_SIZE": 3})
+    assert plan["set_args"] == ["VF_LOG_BAR_SIZE=3"]
+    # No Current column, so nothing can be pending.
+    assert plan["pending"] == []
+    assert plan["reboot_required"] is True
+    plan = mlxconfig_plan(NEXT_BOOT_ONLY_OUTPUT, {"SRIOV_EN": 1, "NUM_OF_VFS": 8})
+    assert plan["reboot_required"] is False
+
+
+@pytest.mark.parametrize("output,match", [
+    ("", "no 'Configurations:' header"),
+    ("-E- Failed to open device\n", "no 'Configurations:' header"),
+    ("Configurations:     Default     Bogus\n", "unexpected columns"),
+    ("Configurations:     Current     Next Boot\n         FOO    a b    c\n",
+     "expected 2 values"),
+])
+def test_parse_errors(output, match):
+    with pytest.raises(AnsibleFilterError, match=match):
+        mlxconfig_parse_query(output)

@@ -64,17 +64,34 @@
   ansible.builtin.set_fact:
     sriov_mlxconfig_desired: "{{ {'SRIOV_EN': 1, 'NUM_OF_VFS': sriov_numvfs} | combine(sriov_mlxconfig_params) }}"
 
+# The -e option shows the default and current values as well as the next boot
+# values, which allows detecting changes that are waiting for a reboot.
 - name: Query current mlxconfig parameters
   ansible.builtin.command:
     argv: "{{ ['mlxconfig', '-d', pci_addr, '-e', 'q'] + (sriov_mlxconfig_desired.keys() | list) }}"
   register: mlxconfig_result
   become: true
   changed_when: false
+  failed_when: false
   check_mode: false
+
+# Older devices or firmware may not support -e. Fall back to a plain query,
+# which shows only the next boot values, so changes waiting for a reboot cannot
+# be detected.
+- name: Query next boot mlxconfig parameters
+  ansible.builtin.command:
+    argv: "{{ ['mlxconfig', '-d', pci_addr, 'q'] + (sriov_mlxconfig_desired.keys() | list) }}"
+  register: mlxconfig_plain_result
+  become: true
+  changed_when: false
+  check_mode: false
+  when: mlxconfig_result.rc != 0
 
 - name: Determine required mlxconfig changes
   ansible.builtin.set_fact:
-    sriov_mlxconfig_plan: "{{ mlxconfig_result.stdout | stackhpc.linux.mlxconfig_plan(sriov_mlxconfig_desired) }}"
+    sriov_mlxconfig_plan: >-
+      {{ (mlxconfig_result if mlxconfig_result.rc == 0 else mlxconfig_plain_result).stdout
+         | stackhpc.linux.mlxconfig_plan(sriov_mlxconfig_desired) }}
 
 - name: Display required mlxconfig changes
   ansible.builtin.debug:
