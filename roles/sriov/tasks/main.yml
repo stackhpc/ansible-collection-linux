@@ -1,3 +1,29 @@
 ---
+- name: Initialise list of reasons a reboot is required
+  ansible.builtin.set_fact:
+    sriov_reboot_reasons: []
+
+- name: Ensure reboot marker directory exists
+  ansible.builtin.file:
+    path: "{{ sriov_reboot_marker_dir }}"
+    state: directory
+    mode: "0755"
+  become: true
+  # Recreated after every boot, as it is in /run.
+  changed_when: false
+
 - name: Include action tasks
   ansible.builtin.include_tasks: "{{ sriov_action | default('all') }}.yml"
+
+# Changes are applied even when sriov_do_reboot is false, then we fail here so
+# that the user knows to reboot.
+- name: Fail because a reboot is required but sriov_do_reboot is false
+  ansible.builtin.fail:
+    msg: >
+      SR-IOV configuration changes have been applied but require a reboot to
+      take effect, and sriov_do_reboot is false. Please reboot the host, or run
+      again with sriov_do_reboot set to true to let the role reboot it.
+      Changes requiring a reboot: {{ sriov_reboot_reasons | join('; ') }}
+  when:
+    - not sriov_do_reboot | bool
+    - sriov_reboot_reasons | length > 0

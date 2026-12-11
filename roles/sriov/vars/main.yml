@@ -1,2 +1,11 @@
 ---
 # vars file for stackhpc.linux.sriov
+
+# Directory for marker files recording that changes have been applied but are
+# awaiting a reboot. It must be on a filesystem that is cleared on boot.
+sriov_reboot_marker_dir: /run/stackhpc-sriov
+# Virtual function configuration (udev rule or systemd unit) changes.
+sriov_vf_reboot_marker: "{{ sriov_reboot_marker_dir }}/vf-config"
+# mlxconfig changes staged on a device whose pending changes cannot be detected
+# with 'mlxconfig -e q'.
+sriov_mlxconfig_reboot_marker: "{{ sriov_reboot_marker_dir }}/mlxconfig-{{ pci_addr }}"

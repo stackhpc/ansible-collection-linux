@@ -1,6 +1,8 @@
 ---
-- name: Include config tasks
-  ansible.builtin.include_tasks: config.yml
-
+# Mellanox firmware changes are applied first so that they are still staged
+# if the grub configuration aborts because sriov_do_reboot is false.
 - name: Include mellanox tasks
   ansible.builtin.include_tasks: mellanox.yml
+
+- name: Include config tasks
+  ansible.builtin.include_tasks: config.yml
