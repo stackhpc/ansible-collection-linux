@@ -30,7 +30,8 @@ sriov_os_pkgs_deb:
 # require it. If false, changes are still applied where possible, but the role
 # fails at the end, listing the changes that need a reboot. Firmware changes
 # staged with mlxconfig keep failing the role until the host is rebooted.
-# Kernel command line changes are not applied if a reboot is not allowed.
+# Kernel command line changes are not applied if a reboot is not allowed;
+# the grubcmdline role fails immediately instead.
 sriov_do_reboot: true
 
 sriov_restart_handler: reboot
@@ -53,15 +54,18 @@ sriov_mellanox_vendor_ids:
 # Mellanox devices, e.g:
 #   sriov_mlxconfig:
 #     VF_LOG_BAR_SIZE: 5
-# Keys are mlxconfig parameter names and values are passed to
-# "mlxconfig set KEY=VALUE". Values may be given as shown by "mlxconfig q",
-# or as the name or number of a named value (e.g. ETH or 2 for ETH(2)).
-# Integers are compared numerically, so 0xff matches 255. Array parameters
-# must be given per index, e.g. "MODULE_SPLIT_M0[0]". SRIOV_EN and NUM_OF_VFS
-# are managed by the role and may not be set here. These can be overridden per
-# device using the 'mlxconfig' key in sriov_devices; the two dicts are merged
-# with per-device values taking precedence. Changes require a reboot to take
-# effect.
+# Keys are mlxconfig parameter names (case sensitive) and values are passed
+# to "mlxconfig set KEY=VALUE". Values must be strings, integers or booleans,
+# and may be given as shown by "mlxconfig q", or as the name or number of a
+# named value (e.g. ETH or 2 for ETH(2)). Integers are compared numerically,
+# so 0xff matches 255. Array parameters must be given per index, e.g.
+# "MODULE_SPLIT_M0[0]". SRIOV_EN and NUM_OF_VFS are managed by the role and
+# may not be set here. These can be overridden per device using the
+# 'mlxconfig' key in sriov_devices; the two dicts are merged with per-device
+# values taking precedence. Some parameters, e.g. LINK_TYPE_P1, apply to the
+# whole adapter rather than a single port: give them the same value for every
+# port of an adapter, or they will be changed on every run. Changes require a
+# reboot to take effect.
 sriov_mlxconfig: {}
 
 # Flag to skip installing any software dependencies. This may be useful if you
